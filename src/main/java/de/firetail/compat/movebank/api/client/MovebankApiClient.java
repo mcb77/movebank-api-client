@@ -15,6 +15,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -125,11 +127,57 @@ public class MovebankApiClient {
 		}
 
 		private static String describe(String message, String body) {
+			String summary = summarizeBody(body);
 			boolean hasMessage = message != null && !message.isBlank();
-			boolean hasBody = body != null && !body.isBlank();
-			if (hasMessage && hasBody) return message + " - " + body.strip();
-			if (hasBody) return body.strip();
+			boolean hasSummary = summary != null && !summary.isBlank();
+			if (hasMessage && hasSummary && !summary.startsWith(message)) return message + " - " + summary;
+			if (hasSummary) return summary;
 			return message;
+		}
+
+		private static final Pattern HTML_START = Pattern.compile("(?is)^\\s*<(!doctype|html)");
+		private static final Pattern HTML_TITLE = Pattern.compile("(?is)<title>(.*?)</title>");
+		private static final Pattern TOMCAT_MESSAGE = Pattern.compile("(?is)<b>Message</b>(.*?)</p>");
+		private static final Pattern TOMCAT_STATUS_PREFIX = Pattern.compile("^HTTP Status \\d+\\s*[-\u2013]\\s*");
+		private static final Pattern NON_TEXT_BLOCKS = Pattern.compile("(?is)<(head|style|script|pre)\\b.*?</\\1>");
+		private static final Pattern TAG = Pattern.compile("(?s)<[^>]*>");
+		private static final int MAX_SUMMARY_CHARS = 500;
+
+		/**
+		 * One-line, human-readable form of an error body for the exception message.
+		 * Movebank's errors are Tomcat HTML pages (500s embed full stack traces); for those
+		 * this yields e.g. {@code "Forbidden: Incorrect md5 hash."}. Other HTML is reduced
+		 * to its text; plain-text bodies pass through. {@link #getResponseBody()} stays raw.
+		 */
+		static String summarizeBody(String body) {
+			if (body == null || !HTML_START.matcher(body).find())
+				return body == null ? null : truncate(body.strip());
+			String title = firstGroup(HTML_TITLE, body);
+			String detail = firstGroup(TOMCAT_MESSAGE, body);
+			if (title != null)
+				title = TOMCAT_STATUS_PREFIX.matcher(title).replaceFirst("");
+			if (title != null || detail != null) {
+				if (title == null || title.isEmpty()) return truncate(detail);
+				if (detail == null || detail.isEmpty()) return truncate(title);
+				return truncate(title + ": " + detail);
+			}
+			return truncate(htmlToText(NON_TEXT_BLOCKS.matcher(body).replaceAll(" ")));
+		}
+
+		private static String firstGroup(Pattern pattern, String body) {
+			Matcher m = pattern.matcher(body);
+			return m.find() ? htmlToText(m.group(1)) : null;
+		}
+
+		private static String htmlToText(String html) {
+			String text = TAG.matcher(html).replaceAll(" ")
+					.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+					.replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+			return text.replaceAll("\\s+", " ").strip();
+		}
+
+		private static String truncate(String s) {
+			return s.length() <= MAX_SUMMARY_CHARS ? s : s.substring(0, MAX_SUMMARY_CHARS) + "...";
 		}
 
 		public int getResponseCode() {

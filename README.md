@@ -197,7 +197,7 @@ If the license is declined, a `LicenseException` is thrown.
 
 ### Failures are exceptions
 
-- **Non-200 responses** throw `MovebankApiClient.HttpException`. `getResponseCode()` gives the status, and `getResponseBody()` gives Movebank's error text (truncated to 4 KB), which is also included in the exception message, e.g. `403: No permission ...`.
+- **Non-200 responses** throw `MovebankApiClient.HttpException`. `getResponseCode()` gives the status, and `getResponseBody()` gives the raw error body (truncated to 4 KB). The exception message carries a one-line summary of that body: Movebank answers errors with Tomcat HTML pages, so the message reads e.g. `403: Forbidden: Incorrect md5 hash.`, and the stack trace on a `500` page is left out. Other HTML is reduced to its text, plain text is passed through, and the summary is cut at 500 characters.
 - **Truncated responses** throw an `IOException`: a connection that drops or times out mid-response is never reported as a complete, shorter result. When streaming with `sendRequest(request, callback)`, records delivered before the failure have already reached your callback, and `end()` is not called. Discard or roll back that partial result.
 
 > Before 0.0.3, a mid-stream I/O error was printed to stderr and the call returned normally, indistinguishable from a complete response.
